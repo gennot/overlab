@@ -15,9 +15,7 @@ jobs:
           mkdir -p out && cd out
           S=https://site.api.espn.com/apis/site/v2/sports/soccer
           g() { curl -sS -m 30 -A "Mozilla/5.0" -o "$1" -w "$1 %{http_code} %{size_download}\n" "$2" >> codes.txt; }
-          curl -sS -m 20 -D cors_sb.txt -o /dev/null -H "Origin: https://gennot.github.io" "$S/all/scoreboard?dates=20261126&limit=1000"
-          curl -sS -m 20 -D cors_sum.txt -o /dev/null -H "Origin: https://gennot.github.io" "$S/all/summary?event=401879233"
-          curl -sS -m 20 -D cors_pre.txt -o /dev/null -X OPTIONS -H "Origin: https://gennot.github.io" -H "Access-Control-Request-Method: GET" "$S/all/scoreboard"
+          for d in 20261101 20261102 20261103 20261104 20261105 20261106 20261107 20261108 20261109 20261110 20261111 20261112 20261113 20261114; do g sb_$d.json "$S/all/scoreboard?dates=$d&limit=1000"; done
           ls -la
       - name: Salva nel ramo espn-campioni
         run: |
