@@ -245,6 +245,9 @@ var Core = (function () {
       // 2,63 gol attesi contro 2,76 veri. Con i gol +5% coincidono (2,76 / 2,89 nei campionati con statistiche, 2,65 / 2,65 negli altri)
       // e l'over/under è più preciso (brier 0,2438 -> 0,2426); l'esito resta uguale
       if (!c.cup && !c.gres && !c.nat && !c.auto) { par = JSON.parse(JSON.stringify(par)); par.gLvl = 1.05; }
+      // campionati: livello di corner, tiri, falli e cartellini aggiornato sulle ultime settimane (emivita 40 giorni).
+      // Test in avanti: a inizio stagione la stima restava indietro (corner e tiri -4/5%); così lo scarto scende a 1-3%, a metà stagione nessun peggioramento
+      if (!c.cup && !c.gres && !c.nat) { par = JSON.parse(JSON.stringify(par)); par.halfMu = { co: 40, sh: 40, sot: 40, fo: 40, yc: 40 }; par.muC = 30; }
       if (c.gres && played.length < 8) played = [];
       if (!played.length) throw new Error('Partita senza dati: lo storico di questa competizione è in arrivo, riprova tra qualche ora.');
       var now = Date.now(), fit = Model.fitAll(played, now, par);
@@ -319,7 +322,9 @@ var Core = (function () {
     });
     if (isFinite(pr.H.g) && isFinite(pr.A.g)) { out.res = Model.outcomes(pr.H.g, pr.A.g, cd.par.rho); out.res.lh = pr.H.g; out.res.la = pr.A.g;
       // goal/no goal: nel test su 26.396 partite la stima era troppo estrema (72% previsto, 62% reale): correzione tarata su metà delle partite e verificata sull'altra
-      out.res.ggRaw = out.res.gg; out.res.gg = Math.min(0.97, Math.max(0.03, 0.229 + 0.582 * out.res.gg)); }
+      // nelle coppe (squadre di livello diverso) il Goal esce meno: taratura propria, febbraio-novembre 2026, verificata sulle partite dal 15 novembre
+      var cc = comp(m.lg) || {}, cupG = cc.cup || cc.gres;
+      out.res.ggRaw = out.res.gg; out.res.gg = Math.min(0.97, Math.max(0.03, cupG ? 0.218 + 0.562 * out.res.gg : 0.229 + 0.582 * out.res.gg)); }
     out.nH = lastN(cd.played, m.h, 99).length; out.nA = lastN(cd.played, m.a, 99).length;
     return out;
   }

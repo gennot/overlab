@@ -52,10 +52,17 @@ var Model = (function () {
       if (m.d >= now) continue;
       w = Math.pow(0.5, (now - m.d) / DAY / half);
       if (w < 0.01) continue;
-      rows.push({ h: m.h, a: m.a, yh: m.H[stat], ya: m.A[stat], w: w });
+      rows.push({ h: m.h, a: m.a, yh: m.H[stat], ya: m.A[stat], w: w, d: m.d });
       sH += w * m.H[stat]; sA += w * m.A[stat]; sw += w;
     }
     var muH = sw ? sH / sw : 0, muA = sw ? sA / sw : 0, mu = (muH + muA) / 2;
+    // livello di lega più reattivo (facoltativo): media delle ultime settimane, tirata verso quella lunga con peso muC partite
+    var hm = par.halfMu && par.halfMu[stat], muHo = muH, muAo = muA;
+    if (hm) {
+      var sH2 = 0, sA2 = 0, sw2 = 0, c = par.muC || 30;
+      rows.forEach(function (r) { var w2 = Math.pow(0.5, (now - r.d) / DAY / hm); sH2 += w2 * r.yh; sA2 += w2 * r.ya; sw2 += w2; });
+      muHo = (sH2 + c * muH) / (sw2 + c); muAo = (sA2 + c * muA) / (sw2 + c);
+    }
     var A = {}, D = {}, n = {}, t;
     rows.forEach(function (r) { A[r.h] = A[r.a] = D[r.h] = D[r.a] = 1; n[r.h] = (n[r.h] || 0) + r.w; n[r.a] = (n[r.a] || 0) + r.w; });
     for (var it = 0; it < 12; it++) {
@@ -70,7 +77,7 @@ var Model = (function () {
       }
       for (t in A) { A[t] = numA[t] / denA[t]; D[t] = numD[t] / denD[t]; }
     }
-    return { stat: stat, muH: muH, muA: muA, A: A, D: D, n: n, nMatches: rows.length };
+    return { stat: stat, muH: muHo, muA: muAo, A: A, D: D, n: n, nMatches: rows.length };
   }
 
   function fitAll(matches, now, par) {

@@ -144,7 +144,7 @@ function parseEvent(e) {
     if (DONE[p.s] && !p.H && m.H && m.A && m.H.sot + m.A.sot === 0 && m.H.sh + m.A.sh >= 6) { delete m.H; delete m.A; }
     if (DONE[p.s] && !wasDone) nRes++;
     E.ev[p.id] = [lg, m.id, p.d]; touched[lg] = 1; nUp++;
-    if (DONE[p.s] && m.det !== 1) needSum.push([p, m, 0]);
+    if (DONE[p.s] && m.det !== 1 && m.det !== -1) needSum.push([p, m, 0]);   // -1: ESPN non ha i giocatori di questa partita
     else if (p.s === 'NS' && p.d - now < 3 * 36e5 && p.d > now - 36e5) needSum.push([p, m, 1]);   // formazioni ufficiali
   });
   note('dati API-Football fino al ' + new Date(apiLast).toISOString().slice(0, 16) + '; partite aggiornate: ' + nUp + ' (nuove ' + nNew + ', risultati nuovi ' + nRes + ')');
