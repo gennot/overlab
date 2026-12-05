@@ -62,11 +62,12 @@ function parseEvent(e) {
   const H = (c.competitors || []).find(x => x.homeAway === 'home'), A = (c.competitors || []).find(x => x.homeAway === 'away'); if (!H || !A) return null;
   const L = ((e.uid || '').match(/l:(\d+)/) || [])[1] || '';
   const s = status((c.status || e.status || {}).type), sc = s !== 'NS' && H.score != null && A.score != null && H.score !== '' ? [+H.score, +A.score] : null;
-  const yc = { [H.team.id]: 0, [A.team.id]: 0 }; (c.details || []).forEach(d => { if (d.yellowCard && d.team && yc[d.team.id] != null) yc[d.team.id]++; });
+  const yc = { [H.team.id]: 0, [A.team.id]: 0 }; (c.details || []).forEach(d => { const a = (d.athletesInvolved || [])[0]; if (d.yellowCard && d.team && yc[d.team.id] != null && a && a.jersey) yc[d.team.id]++; });
   const st = x => { const a = x.statistics; if (!a || !a.length) return null; const sh = sv(a, 'totalShots'), sot = sv(a, 'shotsOnTarget'), co = sv(a, 'wonCorners'), fo = sv(a, 'foulsCommitted');
     if (sh == null && fo == null) return null; return { sh: sh || 0, sot: sot || 0, co: co || 0, fo: fo || 0, yc: yc[x.team.id] || 0 }; };
   let HS = DONE[s] ? st(H) : null, AS = DONE[s] ? st(A) : null;
-  if (HS && AS && HS.sh + AS.sh === 0 && HS.co + AS.co === 0) { HS = null; AS = null; }   // tutte a zero: ESPN non ha le statistiche di questa partita
+  if (HS && AS && HS.sh + AS.sh === 0 && HS.co + AS.co === 0) { HS = null; AS = null; }
+  if (HS && AS && HS.sot + AS.sot === 0 && HS.sh + AS.sh >= 6) { HS = null; AS = null; }   // tiri in porta mancanti   // tutte a zero: ESPN non ha le statistiche di questa partita
   return { id: String(e.id), L, d: Date.parse(e.date), s, sc, se: e.season && e.season.year,
     h: { id: String(H.team.id), n: H.team.displayName || H.team.name, l: H.team.logo }, a: { id: String(A.team.id), n: A.team.displayName || A.team.name, l: A.team.logo },
     H: HS, A: AS };
@@ -76,7 +77,8 @@ function parseEvent(e) {
   if (state.apiOk && !process.env.FORCE_ESPN) { console.log('API-Football funziona: ESPN non serve'); return; }
   const t0 = Date.now();
   // 1) calendario e risultati: dal giorno dopo l'ultimo aggiornamento (al primo giro anche due settimane prima, per imparare gli abbinamenti)
-  const first = !E.boot, from = first ? now - 21 * DAY : Math.min(now - 3 * DAY, E.lastOk ? E.lastOk - DAY : now - 3 * DAY);
+  const first = !E.boot, fix = E.boot && E.fix !== 2;
+  const from = first ? now - 21 * DAY : fix ? Date.parse('2026-11-15T00:00:00Z') : Math.min(now - 3 * DAY, E.lastOk ? E.lastOk - DAY : now - 3 * DAY);
   const days = []; for (let t = from; t <= now + 7 * DAY; t += DAY) days.push(ymd(t));
   const evs = {};
   for (const d of days) {
@@ -138,6 +140,7 @@ function parseEvent(e) {
     const wasDone = !!DONE[m.s];
     m.ex = p.id; m.d = p.d; m.s = p.s; if (p.se) m.se = p.se; if (p.sc) m.sc = p.sc;
     if (p.H) m.H = p.H; if (p.A) m.A = p.A;
+    if (DONE[p.s] && !p.H && m.H && m.A && m.H.sot + m.A.sot === 0 && m.H.sh + m.A.sh >= 6) { delete m.H; delete m.A; }
     if (DONE[p.s] && !wasDone) nRes++;
     E.ev[p.id] = [lg, m.id, p.d]; touched[lg] = 1; nUp++;
     if (DONE[p.s] && m.det !== 1) needSum.push([p, m, 0]);
@@ -230,7 +233,7 @@ function parseEvent(e) {
   for (const id of newLogos.slice(0, 300)) { try { const r = await fetch(teams[id].l); if (r.ok) { fs.writeFileSync(path.join(LOGOS, id + '.png'), Buffer.from(await r.arrayBuffer())); nl++; } } catch (e) { } }
   // pulizia: abbinamenti partita più vecchi di 40 giorni
   Object.keys(E.ev).forEach(k => { if (E.ev[k][2] < now - 40 * DAY) delete E.ev[k]; });
-  E.boot = 1; E.lastOk = now;
+  E.boot = 1; E.lastOk = now; E.fix = 2;
   Object.keys(touched).forEach(lg => writeJ('fx/' + lg + '.json', fx[lg]));
   writeJ('teams.json', teams);
   note('giro finito: ' + nReq + ' richieste, ' + Object.keys(touched).length + ' competizioni aggiornate, stemmi nuovi ' + nl + ', ' + Math.round((Date.now() - t0) / 1000) + ' s');
