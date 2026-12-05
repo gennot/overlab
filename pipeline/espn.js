@@ -38,7 +38,8 @@ async function get(url) {
 }
 // nomi: minuscole, senza accenti e senza parole comuni
 const STOP = new Set('fc cf afc sc ac ssc club de del da do la le el calcio the cd ud sd rc fk sk if bk as us cs sv vfb vfl tsg rcd ca cr se ec sa bc 1 2 u19 u20 u21 u23 w women femminile'.split(' '));
-const toks = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(t => t && !STOP.has(t));
+const TRL = { 'ł': 'l', 'Ł': 'l', 'ð': 'd', 'Ð': 'd', 'đ': 'd', 'Đ': 'd', 'ø': 'o', 'Ø': 'o', 'æ': 'ae', 'Æ': 'ae', 'œ': 'oe', 'ß': 'ss', 'ı': 'i', 'þ': 'th', 'Þ': 'th' };
+const toks = s => String(s || '').replace(/[łŁðÐđĐøØæÆœßıþÞ]/g, c => TRL[c]).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(t => t && !STOP.has(t));
 function sim(a, b) {
   const A = toks(a), B = toks(b); if (!A.length || !B.length) return 0;
   let hit = 0; A.forEach(x => { if (B.some(y => y === x || (x.length >= 4 && y.length >= 4 && (x.startsWith(y) || y.startsWith(x))))) hit++; });
@@ -158,8 +159,14 @@ function parseEvent(e) {
   }
   const posOf = ab => { ab = String(ab || '').toUpperCase(); if (ab === 'G' || ab === 'GK') return 'G'; if (ab === 'SUB' || !ab) return ''; if (/^(F|CF|ST|LF|RF|SS)$/.test(ab) || /^(F|CF)-/.test(ab)) return 'F';
     if (/^(CD|CB|LB|RB|LWB|RWB|SW|D)/.test(ab) || /^D-/.test(ab)) return 'D'; return 'M'; };
+  let allIdx = null;
+  function globalByName(full) {
+    if (!allIdx) { allIdx = {}; Object.keys(fx).forEach(lg => Object.values(fx[lg]).forEach(m => { if (m.P && m.d > now - 400 * DAY) m.P.forEach(r => { if (String(r[1]).charAt(0) === 'e') return; const k = toks(r[2]).join(' '); if (k.split(' ').length >= 2) (allIdx[k] = allIdx[k] || {})[r[1]] = 1; }); })); }
+    const ids = Object.keys(allIdx[full] || {}); return ids.length === 1 ? ids[0] : null;
+  }
+  const remap = {};
   function pid(team, ath, jersey) {
-    if (pmap[ath.id]) return pmap[ath.id];
+    if (pmap[ath.id] && String(pmap[ath.id]).charAt(0) !== 'e') return pmap[ath.id];
     const ro = playersOf(team); let best = null, bs = 0;
     const sn = toks(ath.shortName), dn = toks(ath.displayName), last = dn[dn.length - 1] || '', ini = (dn[0] || '').charAt(0);
     Object.keys(ro).forEach(id => {
@@ -170,7 +177,23 @@ function parseEvent(e) {
       if (s && jersey && ro[id].num && String(ro[id].num) === String(jersey)) s += 0.3;
       if (s > bs) { bs = s; best = id; }
     });
-    const id = best && bs >= 0.85 ? best : 'e' + ath.id; pmap[ath.id] = id; return id;
+    let id = best && bs >= 0.85 ? best : null;
+    if (!id && dn.length >= 2) id = globalByName(dn.join(' '));   // giocatore appena trasferito: nome completo uguale
+    id = id || 'e' + ath.id;
+    if (pmap[ath.id] && pmap[ath.id] !== id && String(pmap[ath.id]).charAt(0) === 'e' && id.charAt(0) !== 'e') remap[pmap[ath.id]] = id;
+    pmap[ath.id] = id; return id;
+  }
+  // nuovo tentativo per i giocatori rimasti senza abbinamento nelle partite già salvate (nome breve e numero di maglia)
+  Object.keys(fx).forEach(lg => Object.values(fx[lg]).forEach(m => { if (!m.ex || !m.P) return; m.P.forEach(r => {
+    if (String(r[1]).charAt(0) !== 'e' || remap[r[1]]) return; const aid = String(r[1]).slice(1);
+    const id = pid(r[0], { id: aid, shortName: r[2], displayName: r[2] }, r[11]); if (id.charAt(0) !== 'e') remap[r[1]] = id; }); }));
+  function applyRemap() {
+    if (!Object.keys(remap).length) return 0; let n = 0;
+    Object.keys(fx).forEach(lg => Object.values(fx[lg]).forEach(m => { let ch = false;
+      if (m.P) m.P.forEach(r => { if (remap[r[1]]) { r[1] = remap[r[1]]; ch = true; n++; } });
+      if (m.lu) m.lu.forEach(t => [t.x, t.b].forEach(L => (L || []).forEach(x => { if (remap[x[0]]) { x[0] = remap[x[0]]; ch = true; } })));
+      if (ch) touched[lg] = 1; }));
+    return n;
   }
   needSum.sort((x, y) => (y[2] - x[2]) || (y[0].d - x[0].d));
   const MAXSUM = +(process.env.ESPN_MAX_DETAILS || 450); let nSum = 0, nP = 0, nLu = 0;
@@ -207,6 +230,7 @@ function parseEvent(e) {
     if (lu.length === 2) { m.lu = lu; nLu++; }
     touched[m.lg] = 1;
   }
+  const nRe = applyRemap(); if (nRe) note('giocatori riabbinati: ' + Object.keys(remap).length + ' (' + nRe + ' righe corrette)');
   note('dettagli: ' + nSum + ' richieste, giocatori di ' + nP + ' partite, formazioni ' + nLu + (needSum.length > nSum ? ' (ne mancano ' + (needSum.length - nSum) + ', al prossimo giro)' : ''));
   // 5) classifiche delle competizioni con partite nei prossimi 4 giorni (una volta al giorno)
   const lgSlug = {}; Object.keys(lmap).forEach(L => { if (E.slug[L]) lgSlug[lmap[L]] = E.slug[L]; });
