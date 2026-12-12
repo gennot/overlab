@@ -221,14 +221,14 @@
     if (S.naz && !seen[S.naz]) S.naz = '';
     var cs = S.naz ? csAll.filter(function (c) { return c.grp === S.naz; }) : csAll, grpSel = S.naz ? [S.naz] : grp;
     var nazHtml = '<div class="nazs" role="group" aria-label="Nazione">' + [''].concat(grp).map(function (g) { return '<button class="naz' + ((S.naz || '') === g ? ' on' : '') + '" data-naz="' + esc(g) + '" aria-pressed="' + ((S.naz || '') === g) + '">' + flag(g) + '<span>' + esc(g || 'Tutte') + '</span></button>'; }).join('') + '</div>';
-    var VH = { list: ['trophy', 'Partite', 'Tocca una partita per l\'analisi completa'], sure: Core.bookInfo() ? ['target', 'Occasioni', 'Quote da 1,40 in su che secondo il modello pagano bene'] : ['target', 'In evidenza', 'Il pronostico principale di ogni partita'], slip: ['spark', 'Schedina IA', 'Scegli quando, quante partite e lo stile: l\'IA trova le giocate più probabili, senza quelle scontate'] }[S.hv] || ['trophy', 'Partite', ''];
+    var VH = { list: ['trophy', 'Partite', 'Tocca una partita per l\'analisi completa'], sure: Core.bookInfo() ? ['target', 'Occasioni', 'Quote da 1,40 in su che secondo il modello pagano bene'] : ['target', 'In evidenza', 'Il pronostico principale di ogni partita'], gc: ['target', 'Goal e Corner', 'Le partite da Goal e le squadre da over corner secondo il modello, ognuna con il perché'], slip: ['spark', 'Schedina IA', 'Scegli quando, quante partite e lo stile: l\'IA trova le giocate più probabili, senza quelle scontate'] }[S.hv] || ['trophy', 'Partite', ''];
     var h = S.hv === 'list' ? '' : '<div class="vh"><h1>' + ic(VH[0]) + esc(VH[1]) + '</h1><p>' + esc(VH[2]) + '</p></div>';
     if (+window.OVERLAB_EXPIRES) h += '<div class="note">Versione di prova: funziona fino a <b>' + esc(expTxt(true)) + '</b>.</div>';
-    h += (S.hv === 'slip' ? '' : dateStrip()) + nazHtml;
+    h += (S.hv === 'slip' || S.hv === 'gc' ? '' : dateStrip()) + nazHtml;
     var sel = '<label class="psel">' + ic('filter') + '<select id="compsel" aria-label="Competizione"><option value="all"' + (S.comp === 'all' ? ' selected' : '') + '>' + (S.naz ? 'Tutte (' + esc(S.naz) + ')' : 'Tutte le competizioni') + '</option>' + grpSel.map(function (g) {
       return '<optgroup label="' + esc(g) + '">' + cs.filter(function (c) { return c.grp === g; }).map(function (c) { return '<option value="' + c.id + '"' + (S.comp === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</optgroup>';
     }).join('') + '</select></label>';
-    h += '<div class="pills">' + sel + (S.hv === 'slip' ? [] : [['od', 'Oggi e domani'], ['weekend', 'Fino a domenica'], ['tutte', 'Tutte']]).map(function (x) { return '<button class="pill' + (S.slip.when === x[0] ? ' on' : '') + '" data-swhen="' + x[0] + '">' + (x[0] === 'tutte' ? '' : ic('clock')) + x[1] + '</button>'; }).concat(S.hv === 'sure' ? ['<button class="pill' + (S.hi70 ? ' on' : '') + '" data-act="hi70" aria-pressed="' + S.hi70 + '">Solo sopra il 70%</button>'] : []).join('') + '</div>';
+    h += '<div class="pills">' + sel + (S.hv === 'slip' || S.hv === 'gc' ? [] : [['od', 'Oggi e domani'], ['weekend', 'Fino a domenica'], ['tutte', 'Tutte']]).map(function (x) { return '<button class="pill' + (S.slip.when === x[0] ? ' on' : '') + '" data-swhen="' + x[0] + '">' + (x[0] === 'tutte' ? '' : ic('clock')) + x[1] + '</button>'; }).concat(S.hv === 'sure' ? ['<button class="pill' + (S.hi70 ? ' on' : '') + '" data-act="hi70" aria-pressed="' + S.hi70 + '">Solo sopra il 70%</button>'] : []).join('') + '</div>';
     if (S.err) return h + '<div class="note err">' + esc(S.err) + ' <button class="btn" data-act="reload">Riprova</button></div>';
     if (!S.up) return h + '<div class="note">Carico le prossime partite…</div>' + skel(5);
     var list = S.up.filter(inSel);
@@ -240,6 +240,7 @@
     }
     if (S.hv === 'sure') return h + sureHtml(list);
     if (S.hv === 'slip') return h + slipHtml(list);
+    if (S.hv === 'gc') return h + gcHtml(list);
     var horizon = S.slip.when === 'tutte' ? Date.now() + (S.comp === 'all' && !S.naz ? 4 : 11) * 864e5 : Infinity;
     var shown = list.filter(function (m, i) { return m.d <= horizon || i < 8; });
     h += motdHtml(shown) + favHtml(shown);
@@ -339,7 +340,7 @@
     if (!S.scan || S.scan.key !== key) {
       var job = S.scan = { key: key, items: null, done: 0, tot: ms.length };
       Core.scanMatches(ms, function (d, t) { job.done = d; job.tot = t; if (S.scan !== job) return; var b = document.getElementById('slprog'), tx = document.getElementById('sltxt'); if (b) b.style.width = Math.round(100 * d / Math.max(1, t)) + '%'; if (tx) tx.textContent = 'Analizzo le partite: ' + d + ' di ' + t; })
-        .then(function (it) { job.items = it; if (S.scan === job && S.hv === 'slip') rerender(); }, function () { job.items = []; if (S.scan === job) rerender(); });
+        .then(function (it) { job.items = it; if (S.scan === job && S.hv === 'gc') rerender(); }, function () { job.items = []; if (S.scan === job) rerender(); });
     }
     if (!S.scan.items) return h + '<div class="note"><span id="sltxt">Analizzo le partite: ' + S.scan.done + ' di ' + S.scan.tot + '</span><div class="bar"><i id="slprog" style="width:' + Math.round(100 * S.scan.done / Math.max(1, S.scan.tot)) + '%"></i></div></div>';
     var rows = [], L5 = function (cd, t, n) { return Core.lastN(cd.played, t, n); };
@@ -372,7 +373,7 @@
     var sel = rows.filter(function (x) { return o.lsel[x.k]; }), P = sel.reduce(function (a, x) { return a * x.p; }, 1);
     // una sola giocata per partita nella multipla (le due squadre della stessa partita non sono indipendenti)
     var dup = {}, clash = sel.some(function (x) { if (dup[x.m.id]) return true; dup[x.m.id] = 1; return false; });
-    h += '<section class="slr" id="slipres"><div class="slr-h"><div><small>' + (gg ? 'Schedina Goal' : 'Schedina corner squadre') + '</small><b>' + (sel.length ? sel.length + (sel.length === 1 ? ' scelta' : ' scelte') : rows.length + ' trovate') + '</b></div>' +
+    h += '<section class="slr" id="slipres"><div class="slr-h"><div><small>' + (gg ? 'Multipla Goal' : 'Multipla corner squadre') + '</small><b>' + (sel.length ? sel.length + (sel.length === 1 ? ' scelta' : ' scelte') : rows.length + ' trovate') + '</b></div>' +
       (sel.length ? '<div class="slr-p"><small>Probabilità</small><b class="' + cls(P) + 't">' + pct(P) + '</b></div>' : '') + '</div>' +
       '<div class="wrapc">' + [3, 4, 5].filter(function (n) { return rows.length >= n; }).map(function (n) { return '<button class="chip" data-ltop="' + n + '">Le migliori ' + n + '</button>'; }).join('') + (sel.length ? '<button class="chip" data-ltop="0">Togli tutte</button>' : '') + '</div>' +
       (sel.length ? '<div class="slr-a"><button class="btn" data-act="lcopy">' + ic('share') + '<span>Copia</span></button></div><p class="foot">Esce tutta circa ' + chance(P) + '.' + (clash ? ' Attenzione: due giocate della stessa partita, non sono indipendenti.' : '') + '</p>' : '') + '</section>';
@@ -385,14 +386,22 @@
     }).join('') + '</div><p class="foot">' + (gg ? 'Goal/No goal è tra i mercati più difficili: nei test anche le stime più alte (63-65%) escono circa 2 volte su 3.' : 'Corner di squadra: stima dalla media di corner conquistati e concessi (partite recenti pesate di più, avversari considerati) e da quanto la squadra è favorita. Linea scelta: la più alta che resta sopra la soglia.') + '</p>';
     return h;
   }
+  function gcHtml(list) {
+    var o = S.gc = S.gc || { mode: 'gg', when: 'od', thr: {}, lsel: {} };
+    if (!SLW.some(function (x) { return x[0] === o.when; })) o.when = 'od';
+    var W = winOf(o.when), now = Date.now(), inW = list.filter(function (m) { return m.d > now && m.d >= W[0] && m.d <= W[1]; });
+    var seg = '<div class="sl-r"><div class="sl-m">' + [['gg', 'Goal: segnano entrambe'], ['co', 'Corner squadre']].map(function (x) { var on = o.mode === x[0]; return '<button class="sl-b' + (on ? ' on' : '') + '" data-gcm="' + x[0] + '" aria-pressed="' + on + '">' + x[1] + '</button>'; }).join('') + '</div></div>';
+    return listSlipHtml(o, inW, '<section class="sl">' + seg);
+  }
+  function lsObj() { return S.hv === 'gc' ? (S.gc = S.gc || { mode: 'gg', when: 'od', thr: {}, lsel: {} }) : S.slip; }
   function slipHtml(list) {
     var o = S.slip; if (!STYLES[o.style]) o.style = 'eq'; if (!(o.N >= 2)) o.N = 3; if (!o.grp) o.grp = { res: 1, tg: 1, co: 1, sh: 1 }; o.sel = o.sel || {};
     var man = o.mode === 'man';
     if (!SLW.some(function (x) { return x[0] === o.when; })) o.when = 'od';
     var W = winOf(o.when), now = Date.now();
     var inW = list.filter(function (m) { return m.d > now && m.d >= W[0] && m.d <= W[1]; });
-    var modes = '<div class="sl-r"><div class="sl-m sl-m4">' + [['auto', ic('spark') + 'IA'], ['man', ic('pick') + 'Scelgo'], ['gg', 'Goal'], ['co', 'Corner']].map(function (x) { var on = (o.mode || 'auto') === x[0]; return '<button class="sl-b' + (on ? ' on' : '') + '" data-smode="' + x[0] + '" aria-pressed="' + on + '">' + x[1] + '</button>'; }).join('') + '</div></div>';
-    if (o.mode === 'gg' || o.mode === 'co') return listSlipHtml(o, inW, '<section class="sl">' + modes);
+    if (o.mode === 'gg' || o.mode === 'co') o.mode = 'auto';
+    var modes = '<div class="sl-r"><div class="sl-m">' + [['auto', ic('spark') + 'Sceglie l\'IA'], ['man', ic('pick') + 'Scelgo io le partite']].map(function (x) { var on = (o.mode || 'auto') === x[0]; return '<button class="sl-b' + (on ? ' on' : '') + '" data-smode="' + x[0] + '" aria-pressed="' + on + '">' + x[1] + '</button>'; }).join('') + '</div></div>';
     // scelgo io: si analizzano solo le partite scelte; sceglie l'IA: al massimo 60, prima le competizioni principali
     var ms = man ? picked().sort(function (a, b) { return a.d - b.d; }) : inW.slice().sort(function (a, b) { return slipPri(a) - slipPri(b) || a.d - b.d; }).slice(0, 60);
     var opt = function (items, cur, attr) { return items.map(function (x) { var on = String(cur) === String(x[0]); return '<button class="sl-b' + (on ? ' on' : '') + '" data-' + attr + '="' + x[0] + '" aria-pressed="' + on + '">' + x[1] + '</button>'; }).join(''); };
@@ -1130,7 +1139,7 @@
   }
 
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-naz],[data-nav],[data-hv],[data-smode],[data-swhen],[data-sgoal],[data-sq],[data-sp],[data-scombo],[data-ssel],[data-stake],[data-scat],[data-sn],[data-smin],[data-comp],[data-act],[data-tab],[data-exp],[data-pfil],[data-pteam],[data-pst],[data-cyc],[data-ptap],[data-stheme],[data-sstyle],[data-sgrp],[data-pick],[data-sthr],[data-lsel],[data-ltop]'); if (!t) return;
+    var t = e.target.closest('[data-naz],[data-nav],[data-hv],[data-smode],[data-swhen],[data-sgoal],[data-sq],[data-sp],[data-scombo],[data-ssel],[data-stake],[data-scat],[data-sn],[data-smin],[data-comp],[data-act],[data-tab],[data-exp],[data-pfil],[data-pteam],[data-pst],[data-cyc],[data-ptap],[data-stheme],[data-sstyle],[data-sgrp],[data-pick],[data-sthr],[data-lsel],[data-ltop],[data-gcm]'); if (!t) return;
     var d = t.dataset;
     if ('nav' in d) { var mm = /^m\/[^\/]+\/(.+)$/.exec(d.nav); if (mm && finById(mm[1])) return; nav(d.nav); return; }
     if (d.hv) { S.hv = d.hv; if (cur() !== '') nav(''); else { window.scrollTo(0, 0); render(); } return; }
@@ -1148,12 +1157,13 @@
     if (d.act === 'stale') { S.showStale = !S.showStale; S.up = fresh(S.upAll || S.up); S.cands = null; rerender(); return; }
     if (d.act === 'pickclr') { S.slip.sel = {}; S.slip.ban = {}; rerender(); return; }
     if (d.act === 'mkslip') { S.slip.mode = 'man'; S.slip.ban = {}; S.hv = 'slip'; window.scrollTo(0, 0); render(); return; }
-    if (d.sthr) { S.slip.thr = S.slip.thr || {}; S.slip.thr[S.slip.mode] = +d.sthr; S.slip.lsel = {}; rerender(); return; }
-    if (d.lsel) { S.slip.lsel = S.slip.lsel || {}; if (S.slip.lsel[d.lsel]) delete S.slip.lsel[d.lsel]; else S.slip.lsel[d.lsel] = 1; rerender(); return; }
-    if (d.ltop != null && d.ltop !== '') { S.slip.lsel = {}; var used = {}, n = +d.ltop; (S.lrows || []).forEach(function (x) { if (n > 0 && !used[x.m.id]) { S.slip.lsel[x.k] = 1; used[x.m.id] = 1; n--; } }); rerender(); return; }
-    if (d.act === 'lcopy') { var ls = (S.lrows || []).filter(function (x) { return S.slip.lsel[x.k]; }); if (ls.length) { var txt = ls.map(function (x) { return tn(x.m.h) + ' - ' + tn(x.m.a) + ' (' + dayLabel(x.m.d) + ' ' + hm(x.m.d) + '): ' + x.label + ' ' + pct(x.p); }).join('\n'); var done2 = function () { var sp = t.querySelector('span'); if (sp) sp.textContent = 'Copiata'; }; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt + '\n(OverLab)').then(done2, function () {}); } return; }
+    if (d.gcm) { var g0 = lsObj(); g0.mode = d.gcm; g0.lsel = {}; window.scrollTo(0, 0); rerender(); return; }
+    if (d.sthr) { var o1 = lsObj(); o1.thr = o1.thr || {}; o1.thr[o1.mode] = +d.sthr; o1.lsel = {}; rerender(); return; }
+    if (d.lsel) { var o2 = lsObj(); o2.lsel = o2.lsel || {}; if (o2.lsel[d.lsel]) delete o2.lsel[d.lsel]; else o2.lsel[d.lsel] = 1; rerender(); return; }
+    if (d.ltop != null && d.ltop !== '') { var o3 = lsObj(); o3.lsel = {}; var used = {}, n = +d.ltop; (S.lrows || []).forEach(function (x) { if (n > 0 && !used[x.m.id]) { o3.lsel[x.k] = 1; used[x.m.id] = 1; n--; } }); rerender(); return; }
+    if (d.act === 'lcopy') { var o4 = lsObj(), ls = (S.lrows || []).filter(function (x) { return o4.lsel[x.k]; }); if (ls.length) { var txt = ls.map(function (x) { return tn(x.m.h) + ' - ' + tn(x.m.a) + ' (' + dayLabel(x.m.d) + ' ' + hm(x.m.d) + '): ' + x.label + ' ' + pct(x.p); }).join('\n'); var done2 = function () { var sp = t.querySelector('span'); if (sp) sp.textContent = 'Copiata'; }; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt + '\n(OverLab)').then(done2, function () {}); } return; }
     if (d.smode) { S.slip.mode = d.smode; S.slip.ban = {}; rerender(); return; }
-    if (d.swhen) { S.slip.when = d.swhen; S.slip.ban = {}; rerender(); return; }
+    if (d.swhen) { if (S.hv === 'gc') { lsObj().when = d.swhen; lsObj().lsel = {}; } else { S.slip.when = d.swhen; S.slip.ban = {}; } rerender(); return; }
     if (d.sstyle) { S.slip.style = d.sstyle; S.slip.ban = {}; rerender(); return; }
     if (d.sgrp) { S.slip.grp = S.slip.grp || {}; S.slip.grp[d.sgrp] = S.slip.grp[d.sgrp] ? 0 : 1; S.slip.ban = {}; rerender(); return; }
     if (d.act === 'slipcopy') {
