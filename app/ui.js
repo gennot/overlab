@@ -148,7 +148,7 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden) pollLive(); });
   function loadHome(force) {
     S.loading = true; S.err = null; render();
-    Core.loadUpcoming(force).then(function (up) { S.up = up; S.loading = false; render(); pollLive(); },
+    Core.loadUpcoming(force).then(function (up) { S.upAll = up; S.up = fresh(up); S.loading = false; render(); pollLive(); },
       function () { S.loading = false; S.err = 'Non riesco a leggere le partite. Controlla la connessione e riprova.'; render(); });
   }
   /* Bandiere tonde per la barra delle nazioni: semplici forme SVG, nessuna immagine esterna */
@@ -200,6 +200,13 @@
   var GLOBE = '<rect width="24" height="24" fill="#1d2632"/><circle cx="12" cy="12" r="7" fill="none" stroke="#8fa3b5" stroke-width="1.6"/><path d="M5 12h14M12 5c2.4 2.2 2.4 11.8 0 14M12 5c-2.4 2.2-2.4 11.8 0 14" fill="none" stroke="#8fa3b5" stroke-width="1.4"/>';
   function flag(g) { var f = FLAGS[g] || GLOBE; return '<span class="flg" aria-hidden="true"><svg viewBox="0 0 24 24" preserveAspectRatio="none">' + f + '</svg></span>'; }
   // filtro competizione + nazione
+  // competizioni ferme (la fonte non dà più i risultati): pronostici su dati vecchi, nascoste salvo richiesta
+  function fresh(up) { var st = window.OVERLAB_STALE || {}; S.nStale = (up || []).filter(function (m) { return st[m.lg]; }).length; return S.showStale ? up : (up || []).filter(function (m) { return !st[m.lg]; }); }
+  function staleNote() {
+    if (!S.nStale) return '';
+    return '<div class="note stn">' + (S.showStale ? 'Stai vedendo anche <b>' + S.nStale + '</b> partite di competizioni con i dati fermi: i loro pronostici usano risultati vecchi e sono meno affidabili. <button class="lnk" data-act="stale">Nascondile</button>'
+      : '<b>' + S.nStale + '</b> partite di competizioni con i dati fermi (serie minori senza risultati aggiornati) sono nascoste, perché i loro pronostici sarebbero meno affidabili. <button class="lnk" data-act="stale">Mostrale lo stesso</button>') + '</div>';
+  }
   function inSel(m) { if (S.comp !== 'all' && m.lg !== S.comp) return false; if (!S.naz) return true; var c = Core.comp(m.lg); return !!c && c.grp === S.naz; }
   // serie minori: chiuse di partenza nell'elenco di tutte le nazioni (si aprono con un tocco)
   var MINOR = { 'eng.w1': 1, 'esp.w1': 1, 'ger.w1': 1, 'fra.w1': 1, 'ita.w1': 1, 'ita.3': 1, 'ita.4': 1, 'eng.5': 1, 'eng.6': 1, 'esp.3': 1, 'esp.4': 1, 'ger.3': 1, 'fra.3': 1, 'ned.2': 1, 'por.2': 1, 'bel.2': 1, 'tur.2': 1, 'sco.2': 1, 'sui.2': 1, 'aut.2': 1, 'den.2': 1, 'nor.2': 1, 'swe.2': 1, 'bra.2': 1, 'arg.2': 1, 'usa.2': 1, 'mex.2': 1 };
@@ -256,7 +263,7 @@
       });
     });
     var when = SNAP && window.OVERLAB_T ? 'Dati aggiornati ' + new Date(window.OVERLAB_T).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + '.' : 'Dati in diretta.';
-    return h + '<p class="foot">' + when + '' + '</p>' + pickBar();
+    return h + staleNote() + '<p class="foot">' + when + '' + '</p>' + pickBar();
   }
   // partite scelte dall'elenco per la schedina IA
   function picked() { var now = Date.now(); return (S.up || []).filter(function (m) { return S.slip.sel[m.id] && m.d > now; }); }
@@ -413,7 +420,7 @@
     var tok = ++S.token, find = function () { return (S.up || []).filter(function (m) { return m.id === id; })[0]; };
     S.m = find() || null; S.cd = S.tf = S.pd = S.pf = null; S.perr = S.merr = null; S.prog = null; S.open = null; S.ov = {}; S.more = false; S.tab = 'top';
     render();
-    var p = S.m ? Promise.resolve() : Core.loadUpcoming(false).then(function (up) { S.up = up; S.m = find(); });
+    var p = S.m ? Promise.resolve() : Core.loadUpcoming(false).then(function (up) { S.upAll = up; S.up = fresh(up); S.m = find(); });
     p.then(function () {
       if (tok !== S.token) return;
       if (!S.m) throw new Error('Partita non trovata tra quelle in programma.');
@@ -1077,6 +1084,7 @@
       if (on && navigator.vibrate) try { navigator.vibrate(8); } catch (x) {}
       return;
     }
+    if (d.act === 'stale') { S.showStale = !S.showStale; S.up = fresh(S.upAll || S.up); S.cands = null; rerender(); return; }
     if (d.act === 'pickclr') { S.slip.sel = {}; S.slip.ban = {}; rerender(); return; }
     if (d.act === 'mkslip') { S.slip.mode = 'man'; S.slip.ban = {}; S.hv = 'slip'; window.scrollTo(0, 0); render(); return; }
     if (d.smode) { S.slip.mode = d.smode; S.slip.ban = {}; rerender(); return; }
