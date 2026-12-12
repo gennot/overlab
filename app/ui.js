@@ -326,16 +326,77 @@
   var SLW = [['oggi', 'Oggi'], ['domani', 'Domani'], ['od', 'Oggi e domani'], ['weekend', 'Fino a domenica']];
   function slipPri(m) { var c = Core.comp(m.lg) || {}; return c.auto ? 2 : MINOR[m.lg] || /\.[2-9]$/.test(m.lg) ? 1 : 0; }
   function tra(n) { return /^(8|11)/.test(String(n)) ? 'l\'' + n : 'il ' + n; }
+  // Schedina Goal e Corner squadre: tutte le partite che il modello vede in Goal / tutte le squadre da over corner, con il perché
+  var GGT = [[0.55, '55%'], [0.6, '60%'], [0.63, '63%']], COT = [[0.65, '65%'], [0.7, '70%'], [0.75, '75%'], [0.8, '80%']];
+  function listSlipHtml(o, inW, head) {
+    var gg = o.mode === 'gg', thrL = gg ? GGT : COT; o.thr = o.thr || {}; var thr = o.thr[o.mode] || thrL[gg ? 0 : 1][0]; o.lsel = o.lsel || {};
+    var opt = function (items, cur, attr) { return items.map(function (x) { var on = String(cur) === String(x[0]); return '<button class="sl-b' + (on ? ' on' : '') + '" data-' + attr + '="' + x[0] + '" aria-pressed="' + on + '">' + x[1] + '</button>'; }).join(''); };
+    var h = head + '<div class="sl-r"><span class="sl-l">Quando</span><div class="sl-o">' + opt(SLW, o.when, 'swhen') + '</div></div>' +
+      '<div class="sl-r"><span class="sl-l">Almeno</span><div class="sl-o">' + opt(thrL, thr, 'sthr') + '</div></div></section>';
+    var ms = inW.slice().sort(function (a, b) { return slipPri(a) - slipPri(b) || a.d - b.d; }).slice(0, 150);
+    if (!ms.length) return h + '<div class="note">Nessuna partita ancora da giocare in questo periodo' + (S.naz || S.comp !== 'all' ? ' con il filtro scelto' : '') + '.</div>';
+    var key = 'scan:' + o.when + ':' + (S.naz || '') + ':' + S.comp + ':' + ms.length + ':' + ms[0].id + ':' + (window.OVERLAB_T || 0);
+    if (!S.scan || S.scan.key !== key) {
+      var job = S.scan = { key: key, items: null, done: 0, tot: ms.length };
+      Core.scanMatches(ms, function (d, t) { job.done = d; job.tot = t; if (S.scan !== job) return; var b = document.getElementById('slprog'), tx = document.getElementById('sltxt'); if (b) b.style.width = Math.round(100 * d / Math.max(1, t)) + '%'; if (tx) tx.textContent = 'Analizzo le partite: ' + d + ' di ' + t; })
+        .then(function (it) { job.items = it; if (S.scan === job && S.hv === 'slip') rerender(); }, function () { job.items = []; if (S.scan === job) rerender(); });
+    }
+    if (!S.scan.items) return h + '<div class="note"><span id="sltxt">Analizzo le partite: ' + S.scan.done + ' di ' + S.scan.tot + '</span><div class="bar"><i id="slprog" style="width:' + Math.round(100 * S.scan.done / Math.max(1, S.scan.tot)) + '%"></i></div></div>';
+    var rows = [], L5 = function (cd, t, n) { return Core.lastN(cd.played, t, n); };
+    S.scan.items.forEach(function (x) {
+      var m = x.m, tf = x.tf, r = tf.res; if (!r) return;
+      if (Math.min(tf.nH || 0, tf.nA || 0) < 8) return;   // poche partite di una delle due squadre: stima poco affidabile, fuori lista
+      if (gg) {
+        if (!(r.gg >= thr)) return;
+        var fh = L5(x.cd, m.h, 8), fa = L5(x.cd, m.a, 8), ggN = function (L) { return L.filter(function (y) { return y.m.sc && y.m.sc[0] > 0 && y.m.sc[1] > 0; }).length; };
+        var why = 'Segna ' + tn(m.h) + ' ' + pct(r.ho ? r.ho[0] : 0) + ', segna ' + tn(m.a) + ' ' + pct(r.ao ? r.ao[0] : 0) + ' · gol attesi ' + f1(r.lh) + '-' + f1(r.la) +
+          (fh.length && fa.length ? ' · Goal nelle ultime ' + fh.length + ': ' + tn(m.h) + ' ' + ggN(fh) + ', ' + tn(m.a) + ' ' + ggN(fa) : '');
+        rows.push({ k: m.id, m: m, p: r.gg, label: 'Goal', why: why });
+      } else {
+        if (!Core.statOk || Core.statOk(m.lg, 'co')) [['H', m.h, m.a], ['A', m.a, m.h]].forEach(function (y) {
+          var side = y[0], mean = tf.pr[side].co, rr = tf.par.r.co; if (!(mean > 0)) return;
+          var best = null; for (var k = 0; k < 15; k++) { var p = Model.pOver(k + 0.5, mean, rr); if (p >= thr && p <= 0.97) best = { line: k + 0.5, p: p }; if (p < thr) break; }
+          if (!best || best.line < 2.5) return;
+          // stesse condizioni di oggi: la squadra in casa (o fuori), l'avversario fuori (o in casa)
+          var home = side === 'H', me = L5(x.cd, y[1], 20).filter(function (z) { return z.home === home && z.f; }).slice(0, 6), op = L5(x.cd, y[2], 20).filter(function (z) { return z.home !== home && z.c; }).slice(0, 6);
+          var av = function (L, f) { var v = L.map(function (z) { return z[f] && z[f].co; }).filter(function (q) { return q != null; }); return v.length ? v.reduce(function (a, b) { return a + b; }, 0) / v.length : null; };
+          var won = av(me, 'f'), conc = av(op, 'c'), fs = side === 'H' ? tf.coSup : 1 / (tf.coSup || 1);
+          var why = 'Attesi ' + f1(mean) + ' corner' + (won != null ? ' · ' + (home ? 'in casa' : 'fuori') + ' ne conquista ' + f1(won) + ' (ultime ' + me.length + ')' : '') + (conc != null ? ' · ' + tn(y[2]) + (home ? ' fuori' : ' in casa') + ' ne concede ' + f1(conc) : '') +
+            (fs && Math.abs(fs - 1) >= 0.025 ? (fs > 1 ? ' · favorita: attacca di più (+' : ' · sfavorita: attacca meno (') + Math.round((fs - 1) * 100) + '%)' : '');
+          rows.push({ k: m.id + '|' + side, m: m, p: best.p, mean: mean, label: tn(y[1]) + ': corner over ' + String(best.line).replace('.', ','), why: why });
+        });
+      }
+    });
+    // Goal: dalla più probabile; corner: prima le squadre che ne faranno di più (linea più alta), poi la probabilità
+    rows.sort(gg ? function (a, b) { return b.p - a.p; } : function (a, b) { return b.mean - a.mean || b.p - a.p; });
+    var sel = rows.filter(function (x) { return o.lsel[x.k]; }), P = sel.reduce(function (a, x) { return a * x.p; }, 1);
+    // una sola giocata per partita nella multipla (le due squadre della stessa partita non sono indipendenti)
+    var dup = {}, clash = sel.some(function (x) { if (dup[x.m.id]) return true; dup[x.m.id] = 1; return false; });
+    h += '<section class="slr" id="slipres"><div class="slr-h"><div><small>' + (gg ? 'Schedina Goal' : 'Schedina corner squadre') + '</small><b>' + (sel.length ? sel.length + (sel.length === 1 ? ' scelta' : ' scelte') : rows.length + ' trovate') + '</b></div>' +
+      (sel.length ? '<div class="slr-p"><small>Probabilità</small><b class="' + cls(P) + 't">' + pct(P) + '</b></div>' : '') + '</div>' +
+      '<div class="wrapc">' + [3, 4, 5].filter(function (n) { return rows.length >= n; }).map(function (n) { return '<button class="chip" data-ltop="' + n + '">Le migliori ' + n + '</button>'; }).join('') + (sel.length ? '<button class="chip" data-ltop="0">Togli tutte</button>' : '') + '</div>' +
+      (sel.length ? '<div class="slr-a"><button class="btn" data-act="lcopy">' + ic('share') + '<span>Copia</span></button></div><p class="foot">Esce tutta circa ' + chance(P) + '.' + (clash ? ' Attenzione: due giocate della stessa partita, non sono indipendenti.' : '') + '</p>' : '') + '</section>';
+    if (!rows.length) return h + '<div class="note">' + (gg ? 'Nessuna partita sopra il ' + Math.round(thr * 100) + '% di Goal in questo periodo. Prova una soglia più bassa o un periodo più lungo.' : 'Nessuna squadra con un over corner sopra il ' + Math.round(thr * 100) + '%. Prova una soglia più bassa.') + '</div>';
+    S.lrows = rows;
+    h += '<div class="list">' + rows.map(function (x) {
+      var m = x.m, c = Core.comp(m.lg), on = !!o.lsel[x.k];
+      return '<div class="lrow' + (on ? ' on' : '') + '"><button class="mck' + (on ? ' on' : '') + '" data-lsel="' + esc(x.k) + '" aria-pressed="' + on + '" aria-label="Metti in schedina">' + ic('ok') + '</button>' +
+        '<button class="lrow-b" data-nav="m/' + m.lg + '/' + esc(m.id) + '"><span class="leg-m"><small>' + esc(dayLabel(m.d) + ' ' + hm(m.d) + (c ? ' · ' + c.name : '')) + '</small><b>' + esc(tn(m.h) + ' - ' + tn(m.a)) + '</b><em>' + esc(x.label) + '</em><i class="lwhy">' + esc(x.why) + '</i></span><span class="leg-p ' + cls(x.p) + '">' + pct(x.p) + '</span></button></div>';
+    }).join('') + '</div><p class="foot">' + (gg ? 'Goal/No goal è tra i mercati più difficili: nei test anche le stime più alte (63-65%) escono circa 2 volte su 3.' : 'Corner di squadra: stima dalla media di corner conquistati e concessi (partite recenti pesate di più, avversari considerati) e da quanto la squadra è favorita. Linea scelta: la più alta che resta sopra la soglia.') + '</p>';
+    return h;
+  }
   function slipHtml(list) {
     var o = S.slip; if (!STYLES[o.style]) o.style = 'eq'; if (!(o.N >= 2)) o.N = 3; if (!o.grp) o.grp = { res: 1, tg: 1, co: 1, sh: 1 }; o.sel = o.sel || {};
     var man = o.mode === 'man';
     if (!SLW.some(function (x) { return x[0] === o.when; })) o.when = 'od';
     var W = winOf(o.when), now = Date.now();
     var inW = list.filter(function (m) { return m.d > now && m.d >= W[0] && m.d <= W[1]; });
+    var modes = '<div class="sl-r"><div class="sl-m sl-m4">' + [['auto', ic('spark') + 'IA'], ['man', ic('pick') + 'Scelgo'], ['gg', 'Goal'], ['co', 'Corner']].map(function (x) { var on = (o.mode || 'auto') === x[0]; return '<button class="sl-b' + (on ? ' on' : '') + '" data-smode="' + x[0] + '" aria-pressed="' + on + '">' + x[1] + '</button>'; }).join('') + '</div></div>';
+    if (o.mode === 'gg' || o.mode === 'co') return listSlipHtml(o, inW, '<section class="sl">' + modes);
     // scelgo io: si analizzano solo le partite scelte; sceglie l'IA: al massimo 60, prima le competizioni principali
     var ms = man ? picked().sort(function (a, b) { return a.d - b.d; }) : inW.slice().sort(function (a, b) { return slipPri(a) - slipPri(b) || a.d - b.d; }).slice(0, 60);
     var opt = function (items, cur, attr) { return items.map(function (x) { var on = String(cur) === String(x[0]); return '<button class="sl-b' + (on ? ' on' : '') + '" data-' + attr + '="' + x[0] + '" aria-pressed="' + on + '">' + x[1] + '</button>'; }).join(''); };
-    var h = '<section class="sl"><div class="sl-r"><div class="sl-m">' + opt([['auto', ic('spark') + 'Sceglie l\'IA'], ['man', ic('pick') + 'Scelgo io le partite']], man ? 'man' : 'auto', 'smode') + '</div></div>' +
+    var h = '<section class="sl">' + modes +
       '<div class="sl-r"><span class="sl-l">Quando</span><div class="sl-o">' + opt(SLW, o.when, 'swhen') + '</div></div>' +
       (man ? '' : '<div class="sl-r"><span class="sl-l">Partite</span><div class="sl-o">' + opt([[2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], o.N, 'sn') + '</div></div>') +
       '<div class="sl-r"><span class="sl-l">Stile</span><div class="sl-o">' + opt(Object.keys(STYLES).map(function (k) { return [k, STYLES[k][0]]; }), o.style, 'sstyle') + '</div></div>' +
@@ -1069,7 +1130,7 @@
   }
 
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-naz],[data-nav],[data-hv],[data-smode],[data-swhen],[data-sgoal],[data-sq],[data-sp],[data-scombo],[data-ssel],[data-stake],[data-scat],[data-sn],[data-smin],[data-comp],[data-act],[data-tab],[data-exp],[data-pfil],[data-pteam],[data-pst],[data-cyc],[data-ptap],[data-stheme],[data-sstyle],[data-sgrp],[data-pick]'); if (!t) return;
+    var t = e.target.closest('[data-naz],[data-nav],[data-hv],[data-smode],[data-swhen],[data-sgoal],[data-sq],[data-sp],[data-scombo],[data-ssel],[data-stake],[data-scat],[data-sn],[data-smin],[data-comp],[data-act],[data-tab],[data-exp],[data-pfil],[data-pteam],[data-pst],[data-cyc],[data-ptap],[data-stheme],[data-sstyle],[data-sgrp],[data-pick],[data-sthr],[data-lsel],[data-ltop]'); if (!t) return;
     var d = t.dataset;
     if ('nav' in d) { var mm = /^m\/[^\/]+\/(.+)$/.exec(d.nav); if (mm && finById(mm[1])) return; nav(d.nav); return; }
     if (d.hv) { S.hv = d.hv; if (cur() !== '') nav(''); else { window.scrollTo(0, 0); render(); } return; }
@@ -1087,6 +1148,10 @@
     if (d.act === 'stale') { S.showStale = !S.showStale; S.up = fresh(S.upAll || S.up); S.cands = null; rerender(); return; }
     if (d.act === 'pickclr') { S.slip.sel = {}; S.slip.ban = {}; rerender(); return; }
     if (d.act === 'mkslip') { S.slip.mode = 'man'; S.slip.ban = {}; S.hv = 'slip'; window.scrollTo(0, 0); render(); return; }
+    if (d.sthr) { S.slip.thr = S.slip.thr || {}; S.slip.thr[S.slip.mode] = +d.sthr; S.slip.lsel = {}; rerender(); return; }
+    if (d.lsel) { S.slip.lsel = S.slip.lsel || {}; if (S.slip.lsel[d.lsel]) delete S.slip.lsel[d.lsel]; else S.slip.lsel[d.lsel] = 1; rerender(); return; }
+    if (d.ltop != null && d.ltop !== '') { S.slip.lsel = {}; var used = {}, n = +d.ltop; (S.lrows || []).forEach(function (x) { if (n > 0 && !used[x.m.id]) { S.slip.lsel[x.k] = 1; used[x.m.id] = 1; n--; } }); rerender(); return; }
+    if (d.act === 'lcopy') { var ls = (S.lrows || []).filter(function (x) { return S.slip.lsel[x.k]; }); if (ls.length) { var txt = ls.map(function (x) { return tn(x.m.h) + ' - ' + tn(x.m.a) + ' (' + dayLabel(x.m.d) + ' ' + hm(x.m.d) + '): ' + x.label + ' ' + pct(x.p); }).join('\n'); var done2 = function () { var sp = t.querySelector('span'); if (sp) sp.textContent = 'Copiata'; }; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt + '\n(OverLab)').then(done2, function () {}); } return; }
     if (d.smode) { S.slip.mode = d.smode; S.slip.ban = {}; rerender(); return; }
     if (d.swhen) { S.slip.when = d.swhen; S.slip.ban = {}; rerender(); return; }
     if (d.sstyle) { S.slip.style = d.sstyle; S.slip.ban = {}; rerender(); return; }

@@ -298,6 +298,13 @@ var Core = (function () {
       if (pr.T && pr.T.g != null) pr.T.g = pr.H.g + pr.A.g;
       out.motiv = true;
     }
+    // corner: chi è favorito attacca di più e ne conquista più del previsto, chi è sfavorito meno.
+    // Test in avanti (ott-dic 2026 e mar-mag 2026, verificato nei due sensi): con supremazia forte +7% / -7%; coefficiente 0,06 sul rapporto dei gol attesi.
+    // Provati anche: tiratori e giocatori che subiscono falli (puntano l'uomo) nella formazione del giorno, difesa a 3: guadagno nullo o peggiore, non usati.
+    if (pr.H.g > 0 && pr.A.g > 0 && pr.H.co > 0 && pr.A.co > 0) {
+      var sup = Math.log(pr.H.g / pr.A.g), fco = Math.exp(0.06 * Math.max(-1.5, Math.min(1.5, sup)));
+      pr.H.co *= fco; pr.A.co /= fco; if (pr.T) pr.T.co = pr.H.co + pr.A.co; out.coSup = fco;
+    }
     // se ci sono le quote su esito e over 2,5: i gol che il mercato si aspetta correggono tiri e tiri in porta attesi
     // (nel test su 13.200 partite migliora la previsione; su corner, falli e cartellini no, quindi lì non si applica)
     var bk = bookOf(m), x = bk && bk.mk && bk.mk.x12, u = bk && bk.mk && bk.mk.uo && bk.mk.uo['2.5'];
@@ -718,6 +725,18 @@ var Core = (function () {
   }
   // schedina: una giocata per partita, le più probabili tra quelle che rispettano i filtri
   // onProg(fatte, totali): avanzamento; tra una partita e l'altra si lascia respirare la pagina (niente blocchi sul telefono)
+  // stima di squadra per più partite (liste Goal e Corner della Schedina IA): {m, cd, tf}
+  function scanMatches(matches, onProg) {
+    var res = [], i = 0;
+    function next() {
+      if (onProg) try { onProg(i, matches.length); } catch (e) { }
+      if (i >= matches.length) return Promise.resolve(res);
+      var m = matches[i++];
+      return loadComp(m.lg, false).then(function (cd) { var tf = teamForecast(cd, m); if (tf) res.push({ m: m, cd: cd, tf: tf }); }, function () {})
+        .then(function () { return new Promise(function (r) { setTimeout(r, 0); }); }).then(next);
+    }
+    return next();
+  }
   function slipCandidates(matches, withPlayers, onProg) {
     var res = [], i = 0;
     function next() {
@@ -1072,6 +1091,6 @@ var Core = (function () {
   return { COMPS: COMPS, STAT_IT: STAT_IT, PST: PST, PST_IT: PST_IT, teams: teams, comp: comp, store: store, setFetch: setFetch,
     addComps: addComps, parseEvent: parseEvent, parseSummary: parseSummary, loadUpcoming: loadUpcoming, loadComp: loadComp, resetCache: resetCache, itName: itName, teamForecast: teamForecast,
     loadPlayers: loadPlayers, playersForecast: playersForecast, occasions: occasions, occAcross: occAcross, picks: picks, surePicks: surePicks, sureAcross: sureAcross, resOptions: resOptions, explainRes: explainRes, explainTeam: explainTeam, explainPlayer: explainPlayer,
-    lastN: lastN, f1: f1, pct: pct, posGroup: posGroup, buildSquad: buildSquad, lineup: lineup, playerForecast: playerForecast, psOf: psOf, pPlayer: pPlayer, setCompLoader: setCompLoader, setBook: setBook, bookOf: bookOf, bookInfo: bookInfo, offers: offers, bestOf: bestOf, slipCandidates: slipCandidates, analysis: analysis, shotsOk: shotsOk, statOk: statOk, buildSlip: buildSlip, optSlip: optSlip, mainPick: mainPick, extraMarkets: extraMarkets, simScore: simScore, isUnder: isUnder, explainExtra: explainExtra, grpOf: function (c) { return GRP[c] || (NOMAIN[c] ? 'f' : 'p'); }, modelOffers: modelOffers, allOffers: allOffers, legKey: legKey, CAT_IT: CAT_IT, DUO: DUO };
+    lastN: lastN, f1: f1, pct: pct, posGroup: posGroup, buildSquad: buildSquad, lineup: lineup, playerForecast: playerForecast, psOf: psOf, pPlayer: pPlayer, setCompLoader: setCompLoader, setBook: setBook, bookOf: bookOf, bookInfo: bookInfo, offers: offers, bestOf: bestOf, scanMatches: scanMatches, slipCandidates: slipCandidates, analysis: analysis, shotsOk: shotsOk, statOk: statOk, buildSlip: buildSlip, optSlip: optSlip, mainPick: mainPick, extraMarkets: extraMarkets, simScore: simScore, isUnder: isUnder, explainExtra: explainExtra, grpOf: function (c) { return GRP[c] || (NOMAIN[c] ? 'f' : 'p'); }, modelOffers: modelOffers, allOffers: allOffers, legKey: legKey, CAT_IT: CAT_IT, DUO: DUO };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
