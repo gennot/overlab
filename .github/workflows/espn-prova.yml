@@ -15,18 +15,15 @@ jobs:
           mkdir -p out && cd out
           S=https://site.api.espn.com/apis/site/v2/sports/basketball
           g() { curl -sS -m 30 -A "Mozilla/5.0" -o "$1" -w "$1 %{http_code} %{size_download}\n" "$2" >> codes.txt; }
-          g bk_leagues.json "https://sports.core.api.espn.com/v2/sports/basketball/leagues?limit=200"
-          g nba_sb.json "$S/nba/scoreboard?dates=20261220"
-          g nba_sb_old.json "$S/nba/scoreboard?dates=20260115"
-          EV=$(python3 -c "import json;d=json.load(open('nba_sb.json'));e=[x for x in d.get('events',[]) if x['status']['type'].get('completed')];print(e[0]['id'] if e else '')")
-          g nba_sum.json "$S/nba/summary?event=$EV"
-          g nba_inj.json "$S/nba/injuries"
-          g nba_teams.json "$S/nba/teams"
-          g nba_stand.json "https://site.api.espn.com/apis/v2/sports/basketball/nba/standings"
-          g ncaa_sb.json "$S/mens-college-basketball/scoreboard?dates=20261220&limit=500&groups=50"
-          g wnba_sb.json "$S/wnba/scoreboard?dates=20260715"
-          for L in euroleague eurocup ita.1 esp.1 fiba nbl; do g "x_$L.json" "$S/$L/scoreboard?dates=20261220"; done
-          g nba_sched.json "$S/nba/scoreboard?dates=20261222"
+          for L in euroleague lba acb lnb; do for D in 20261216 20261218 20261220 20261221; do g "x_${L}_$D.json" "$S/$L/scoreboard?dates=$D"; done; done
+          for L in euroleague lba acb; do EV=$(python3 -c "
+import json,glob
+for f in sorted(glob.glob('x_${L}_*.json')):
+  d=json.load(open(f));e=[x for x in d.get('events',[]) if x['status']['type'].get('completed')]
+  if e: print(e[0]['id']); break
+"); g "sum_$L.json" "$S/$L/summary?event=$EV"; done
+          g nba_range.json "$S/nba/scoreboard?dates=20251021-20251031&limit=500"
+          g nba_inj_one.json "https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/teams/2/injuries"
           ls -la
       - name: Salva nel ramo espn-campioni
         run: |
