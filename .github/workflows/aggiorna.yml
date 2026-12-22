@@ -38,6 +38,10 @@ jobs:
         continue-on-error: true
         timeout-minutes: 15
         run: node pipeline/espn.js
+      - name: Basket NBA (ESPN)
+        continue-on-error: true
+        timeout-minutes: 18
+        run: node pipeline/basket.js
       - name: Prepara i file dell'app
         env:
           OVERLAB_VIP: ${{ secrets.OVERLAB_VIP }}   # codice di accesso VIP: se c'è, i dati del sito vengono cifrati
