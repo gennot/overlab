@@ -58,6 +58,7 @@
     share: '<path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 002 2h10a2 2 0 002-2v-6"/>',
     heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z"/>',
     ok: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    ball2: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5v17M6 5.8c2.6 2.2 2.6 10.2 0 12.4M18 5.8c-2.6 2.2-2.6 10.2 0 12.4"/>',
     x: '<path d="M6 6l12 12M18 6L6 18"/>'
   };
   function ic(n) { return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (ICO[n] || '') + '</svg>'; }
@@ -212,7 +213,118 @@
   var MINOR = { 'eng.w1': 1, 'esp.w1': 1, 'ger.w1': 1, 'fra.w1': 1, 'ita.w1': 1, 'ita.3': 1, 'ita.4': 1, 'eng.5': 1, 'eng.6': 1, 'esp.3': 1, 'esp.4': 1, 'ger.3': 1, 'fra.3': 1, 'ned.2': 1, 'por.2': 1, 'bel.2': 1, 'tur.2': 1, 'sco.2': 1, 'sui.2': 1, 'aut.2': 1, 'den.2': 1, 'nor.2': 1, 'swe.2': 1, 'bra.2': 1, 'arg.2': 1, 'usa.2': 1, 'mex.2': 1 };
   // tutte le competizioni partono aperte (si chiudono con un tocco): così nessuna partita resta nascosta
   function isClosed(k, lg) { return S.coll[k] != null ? !!S.coll[k] : false; }
+  // ===================== BASKET (NBA) =====================
+  // dati: c-basket.json (export_bk.js): partite dei prossimi giorni con previsioni, giocatori, assenti; risultati in diretta da ESPN
+  var BKS = { d: null, err: null, busy: false, lv: {}, last: 0, sel: {}, tab: 'top', side: 'h', pl: null, view: 'games', thr: 0.7 };
+  function bkLoad(force) {
+    if (BKS.busy || (BKS.d && !force)) return;
+    BKS.busy = true; BKS.err = null;
+    var get = window.getJ || function (f) { return fetch(f, { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }); };
+    get('c-basket.json').then(function (d) { BKS.d = d; BKS.busy = false; bkLive(); if (S.hv === 'bk' || cur().indexOf('b/') === 0) rerender(); }, function (e) { BKS.busy = false; BKS.err = (e && e.message) || 'errore'; if (S.hv === 'bk' || cur().indexOf('b/') === 0) rerender(); });
+  }
+  function bkT(id) { var t = BKS.d && BKS.d.teams[id]; return t ? t[0] : id; }
+  function bkTs(id) { var t = BKS.d && BKS.d.teams[id]; return t ? (t[3] || t[0]) : id; }
+  function bkLogo(id, cls2) { var t = BKS.d && BKS.d.teams[id]; return t && t[2] ? '<img class="lg ' + (cls2 || '') + '" src="' + esc(t[2]) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '<span class="lg ' + (cls2 || '') + '"></span>'; }
+  // risultati in diretta direttamente da ESPN (ogni minuto, solo se ci sono partite in corso o vicine)
+  function bkLive() {
+    if (!BKS.d || document.hidden || Date.now() - BKS.last < 50000) return;
+    var now = Date.now(), want = BKS.d.games.some(function (g) { return g.d < now + 10 * 6e4 && g.d > now - 4 * 36e5; }); if (!want) return;
+    BKS.last = now;
+    var days = {}; [now - 6 * 36e5, now].forEach(function (t) { days[new Date(t).toISOString().slice(0, 10).replace(/-/g, '')] = 1; });
+    Promise.all(Object.keys(days).map(function (d) { return fetch('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=' + d).then(function (r) { return r.ok ? r.json() : null; }, function () { return null; }); }))
+      .then(function (all) {
+        all.forEach(function (j) { ((j && j.events) || []).forEach(function (e) { var c = e.competitions && e.competitions[0]; if (!c) return; var H = c.competitors.filter(function (x) { return x.homeAway === 'home'; })[0], A = c.competitors.filter(function (x) { return x.homeAway === 'away'; })[0]; var ty = (c.status && c.status.type) || {};
+          if (ty.state === 'pre') return; BKS.lv[e.id] = { sc: [+H.score || 0, +A.score || 0], fin: !!ty.completed, txt: ty.completed ? 'Finale' : (ty.shortDetail || '') }; }); });
+        if (S.hv === 'bk' || cur().indexOf('b/') === 0) rerender();
+      });
+  }
+  setInterval(function () { if (S.hv === 'bk' || cur().indexOf('b/') === 0) bkLive(); }, 30000);
+  function bkStatus(g) { var L = BKS.lv[g.id]; if (L) return L; if (g.s === 'FT' || g.done) return { sc: g.sc, fin: true, txt: 'Finale' }; return null; }
+  // probabilità di superare una linea per un giocatore
+  function bkP(stat, line, mean, min) { return window.BK ? BK.pOverP(stat, line, mean, min) : 0; }
+  function bkLines(stat, mean, min) {     // linea "sicura" (circa 70%) e linea vicina alla media
+    var hi = null; for (var k = 0; k < 80; k++) { var p = bkP(stat, k + 0.5, mean, min); if (p >= 0.7) hi = { line: k + 0.5, p: p }; else break; }
+    var mid = Math.floor(mean) + 0.5; return { hi: hi, mid: { line: mid, p: bkP(stat, mid, mean, min) } };
+  }
+  var BKSTAT = [['pts', 'Punti', 4], ['reb', 'Rimbalzi', 5], ['ast', 'Assist', 6], ['tpm', 'Triple', 7], ['pra', 'Punti+rimb.+assist', 8]];
+  var BKMIN = { pts: 9.5, reb: 3.5, ast: 2.5, tpm: 1.5, pra: 14.5 };
+  function bkProps(games) {          // migliori giocate sui giocatori: linea più alta sopra la soglia
+    var out = [], thr = BKS.thr;
+    games.forEach(function (g) { if (bkStatus(g) || g.d < Date.now() - 5 * 6e4) return; ['h', 'a'].forEach(function (side) { (g.P[side] || []).forEach(function (r) {
+      if (r[3] < 22 || /out/i.test(r[9])) return;
+      BKSTAT.forEach(function (s) { var mean = r[s[2]], best = null; for (var k = 0; k < 80; k++) { var p = bkP(s[0], k + 0.5, mean, r[3]); if (p >= thr) best = { line: k + 0.5, p: p }; else break; }
+        if (!best || best.line < BKMIN[s[0]] || best.p > 0.93) return;
+        out.push({ k: g.id + '|' + r[0] + '|' + s[0], g: g, side: side, r: r, s: s, line: best.line, p: best.p, mean: mean }); }); }); }); });
+    out.sort(function (a, b) { return b.p - a.p || b.mean - a.mean; });
+    return out;
+  }
+  function bkHtml() {
+    bkLoad(false);
+    var h = '<div class="vh"><h1>' + ic('ball2') + 'Basket NBA</h1></div>';
+    if (!BKS.d) return h + (BKS.err ? '<div class="note">Non riesco a leggere i dati del basket (' + esc(BKS.err) + '). <button class="lnk" data-act="bkre">Riprova</button></div>' : '<div class="note">Carico le partite NBA…</div>');
+    var d = BKS.d, now = Date.now(), games = d.games.filter(function (g) { var L = bkStatus(g); return !(L && L.fin && now - g.d > 6 * 36e5); });
+    h += '<div class="sl"><div class="sl-r"><div class="sl-m">' + [['games', 'Partite'], ['props', 'Giocate giocatori']].map(function (x) { var on = BKS.view === x[0]; return '<button class="sl-b' + (on ? ' on' : '') + '" data-bkv="' + x[0] + '" aria-pressed="' + on + '">' + x[1] + '</button>'; }).join('') + '</div></div></div>';
+    if (BKS.view === 'props') return h + bkPropsHtml(games);
+    if (!games.length) return h + '<div class="note">Nessuna partita NBA nei prossimi giorni.</div>';
+    var day = '', out = '';
+    games.forEach(function (g) {
+      var dl = dayLabel(g.d); if (dl !== day) { if (day) out += '</div></section>'; day = dl; out += '<section class="lgrp"><div class="lgh"><b>' + esc(dl) + '</b></div><div>'; }
+      var L = bkStatus(g), fav = g.pH >= 0.5 ? g.h : g.a, pf = Math.max(g.pH, 1 - g.pH);
+      out += '<button class="mrow bkr' + (L && L.fin ? ' fin' : '') + '" data-nav="b/' + esc(g.id) + '"><span class="tm">' + (L ? '<b class="' + (L.fin ? '' : 'live') + '">' + esc(L.fin ? 'Fin.' : L.txt.replace(/ - .*/, '')) + '</b>' : hm(g.d)) + '</span><span class="tn"><span class="row">' + bkLogo(g.h) + '<span>' + esc(bkTs(g.h)) + '</span></span><span class="row">' + bkLogo(g.a) + '<span>' + esc(bkTs(g.a)) + '</span></span></span>' +
+        '<span class="lsr">' + (L ? '<b>' + L.sc[0] + '</b><b>' + L.sc[1] + '</b>' : '<span class="bkq"><em class="pp ' + cls(pf) + '">' + esc(BKS.d.teams[fav] ? BKS.d.teams[fav][1] : '') + ' ' + pct(pf) + '</em><small>tot ' + f1(g.tot) + '</small></span>') + '</span>' + ic('chev') + '</button>';
+    });
+    if (day) out += '</div></section>';
+    return h + out + '<p class="foot">Dati ESPN (gratuiti). Quando c\'è la linea del mercato (DraftKings), margine e totale partono da quella: nei test è più precisa del modello. Eurolega e Serie A non sono disponibili gratis.</p>';
+  }
+  function bkPropsHtml(games) {
+    var rows = bkProps(games), sel = rows.filter(function (x) { return BKS.sel[x.k]; }), P = sel.reduce(function (a, x) { return a * x.p; }, 1);
+    var h = '<section class="sl"><div class="sl-r"><span class="sl-l">Almeno</span><div class="sl-o">' + [[0.65, '65%'], [0.7, '70%'], [0.75, '75%'], [0.8, '80%']].map(function (x) { var on = BKS.thr === x[0]; return '<button class="sl-b' + (on ? ' on' : '') + '" data-bkthr="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div></div></section>';
+    h += '<section class="slr"><div class="slr-h"><div><small>Multipla giocatori</small><b>' + (sel.length ? sel.length + (sel.length === 1 ? ' scelta' : ' scelte') : rows.length + ' trovate') + '</b></div>' + (sel.length ? '<div class="slr-p"><small>Probabilità</small><b class="' + cls(P) + 't">' + pct(P) + '</b></div>' : '') + '</div>' +
+      '<div class="wrapc">' + [3, 4, 5].filter(function (n) { return rows.length >= n; }).map(function (n) { return '<button class="chip" data-bktop="' + n + '">Le migliori ' + n + '</button>'; }).join('') + (sel.length ? '<button class="chip" data-bktop="0">Togli tutte</button>' : '') + '</div>' +
+      (sel.length ? '<p class="foot">Esce tutta circa ' + chance(P) + '. Una sola giocata per giocatore (le voci dello stesso giocatore non sono indipendenti).</p>' : '') + '</section>';
+    if (!rows.length) return h + '<div class="note">Nessuna giocata sopra la soglia. Prova una soglia più bassa.</div>';
+    BKS.rows = rows;
+    return h + '<div class="list">' + rows.slice(0, 120).map(function (x) { var on = !!BKS.sel[x.k], g = x.g, team = x.side === 'h' ? g.h : g.a, opp = x.side === 'h' ? g.a : g.h;
+      return '<div class="lrow' + (on ? ' on' : '') + '"><button class="mck' + (on ? ' on' : '') + '" data-bksel="' + esc(x.k) + '" aria-pressed="' + on + '">' + ic('ok') + '</button><button class="lrow-b" data-nav="b/' + esc(g.id) + '">' +
+        (x.r[10] ? '<img class="bkface" src="' + esc(x.r[10]) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '') +
+        '<span class="leg-m"><small>' + esc(dayLabel(g.d) + ' ' + hm(g.d) + ' · ' + bkTs(team) + ' contro ' + bkTs(opp)) + '</small><b>' + esc(x.r[1]) + '</b><em>' + esc(x.s[1]) + ' over ' + String(x.line).replace('.', ',') + '</em><i class="lwhy">Stima ' + f1(x.mean) + ' in ' + Math.round(x.r[3]) + ' minuti' + (x.r[9] ? ' · in dubbio (' + esc(x.r[9]) + ')' : '') + '</i></span><span class="leg-p ' + cls(x.p) + '">' + pct(x.p) + '</span></button></div>'; }).join('') + '</div>' +
+      '<p class="foot">Stime da minuti attesi (con i minuti degli assenti ridistribuiti), produzione per minuto, avversaria e ritmo della partita. Nei test: probabilità in linea con quanto è uscito (scarto 2-4 punti).</p>';
+  }
+  function bkGameHtml(id) {
+    bkLoad(false);
+    if (!BKS.d) return '<button class="back" data-nav="">' + ic('back') + 'Basket</button><div class="note">Carico…</div>';
+    var g = BKS.d.games.filter(function (x) { return x.id === id; })[0];
+    if (!g) return '<button class="back" data-hv="bk">' + ic('back') + 'Basket</button><div class="note">Partita non trovata.</div>';
+    var L = bkStatus(g), fav = g.pH >= 0.5 ? 'h' : 'a', pf = Math.max(g.pH, 1 - g.pH), favT = fav === 'h' ? g.h : g.a, marg = Math.abs(g.m);
+    var h = '<button class="back" data-hv="bk">' + ic('back') + 'Basket NBA</button>';
+    h += '<section class="mh"><div class="mh-t">' + bkLogo(g.h) + '<b>' + esc(bkT(g.h)) + '</b><small>' + esc(g.fh || '') + '</small></div><div class="mh-c">' + (L ? '<b>' + L.sc[0] + ' - ' + L.sc[1] + '</b><small>' + esc(L.txt) + '</small>' : '<span class="vs">VS</span><small>' + esc(dayLabel(g.d) + ' ' + hm(g.d)) + '</small>') + '</div><div class="mh-t">' + bkLogo(g.a) + '<b>' + esc(bkT(g.a)) + '</b><small>' + esc(g.fa || '') + '</small></div></section>';
+    var tabs = [['top', 'Pronostici'], ['pl', 'Giocatori'], ['inj', 'Assenti']];
+    h += '<div class="mtabs tabs" id="mtabs">' + tabs.map(function (t) { var on = BKS.tab === t[0]; return '<button class="' + (on ? 'on' : '') + '" data-bktab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div><div class="tabc">';
+    if (BKS.tab === 'top') {
+      var pTot = function (line) { return 1 - BK.phi((line - g.tot) / g.sdT); }, pM = function (line) { return 1 - BK.phi((line - g.m) / g.sdM); };
+      h += '<section class="hero"><div class="hero-p"><small>Pronostico</small><b>Vince ' + esc(bkT(favT)) + '</b><span>stima ' + pct(pf) + ' · di circa ' + Math.max(1, Math.round(marg)) + ' punti</span></div>' +
+        '<div class="gol4"><div><small>Totale punti</small><b>' + f1(g.tot) + '</b></div><div><small>' + esc(bkTs(g.h)) + '</small><b>' + f1(g.ph) + '</b></div><div><small>' + esc(bkTs(g.a)) + '</small><b>' + f1(g.pa) + '</b></div></div>' +
+        '<p class="foot">' + (g.src === 'mkt' ? 'Margine e totale dalla linea del mercato (' + esc(g.L.det || '') + ', totale ' + f1(g.L.tot) + '): nei test è più precisa del modello. Il modello da solo direbbe ' + (g.mod.m >= 0 ? bkTs(g.h) : bkTs(g.a)) + ' di ' + Math.abs(Math.round(g.mod.m)) + ', totale ' + f1(g.mod.tot) + '.' : 'Stima del modello (la linea del mercato arriva di solito il giorno della partita): forza delle squadre nelle ultime settimane, campo, partite ravvicinate, assenti.') + (g.b2b[0] || g.b2b[1] ? ' Seconda partita in due giorni: ' + [g.b2b[0] ? bkTs(g.h) : '', g.b2b[1] ? bkTs(g.a) : ''].filter(Boolean).join(', ') + '.' : '') + '</p></section>';
+      var rowsT = [], base = Math.round(g.tot / 2.5) * 2.5; [-10, -5, 0, 5, 10].forEach(function (k) { var ln = base + k + 0.5 - ((base + k) % 1 === 0.5 ? 0.5 : 0); var p = pTot(ln); rowsT.push('<tr><td>Over ' + String(ln).replace('.', ',') + '</td><td><span class="pp ' + cls(p) + '">' + pct(p) + '</span></td><td>Under ' + String(ln).replace('.', ',') + '</td><td><span class="pp ' + cls(1 - p) + '">' + pct(1 - p) + '</span></td></tr>'); });
+      var rowsM = []; [-7.5, -4.5, -1.5, 1.5, 4.5, 7.5].forEach(function (ln) { var p = pM(-ln); rowsM.push('<tr><td>' + esc(bkTs(g.h)) + ' ' + (ln > 0 ? '+' : '') + String(ln).replace('.', ',') + '</td><td><span class="pp ' + cls(p) + '">' + pct(p) + '</span></td><td>' + esc(bkTs(g.a)) + ' ' + (ln > 0 ? '' : '+') + String(-ln).replace('.', ',') + '</td><td><span class="pp ' + cls(1 - p) + '">' + pct(1 - p) + '</span></td></tr>'); });
+      h += '<section class="card"><h3>Vincente (supplementari compresi)</h3><table class="stab"><tbody><tr><td>' + esc(bkT(g.h)) + '</td><td><span class="pp ' + cls(g.pH) + '">' + pct(g.pH) + '</span></td></tr><tr><td>' + esc(bkT(g.a)) + '</td><td><span class="pp ' + cls(1 - g.pH) + '">' + pct(1 - g.pH) + '</span></td></tr></tbody></table></section>';
+      h += '<section class="card"><h3>Totale punti</h3><table class="stab"><tbody>' + rowsT.join('') + '</tbody></table></section>';
+      h += '<section class="card"><h3>Handicap</h3><table class="stab"><tbody>' + rowsM.join('') + '</tbody></table></section>';
+    } else if (BKS.tab === 'pl') {
+      h += '<div class="seg main">' + ['h', 'a'].map(function (s) { var on = BKS.side === s; return '<button class="' + (on ? 'on' : '') + '" data-bkside="' + s + '">' + esc(bkTs(s === 'h' ? g.h : g.a)) + '</button>'; }).join('') + '</div>';
+      var P = g.P[BKS.side] || [];
+      h += '<section class="card"><table class="stab bkpl"><thead><tr><th>Giocatore</th><th>Min</th><th>Pt</th><th>Rim</th><th>Ass</th><th>3P</th></tr></thead><tbody>' + P.map(function (r) {
+        return '<tr data-bkpl="' + esc(r[0]) + '" class="' + (BKS.pl === r[0] ? 'me' : '') + '"><td><span class="row">' + (r[10] ? '<img class="bkface s" src="' + esc(r[10]) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '') + '<span>' + esc(r[1]) + (r[9] ? ' <em class="stl">' + esc(r[9]) + '</em>' : '') + '</span></span></td><td>' + Math.round(r[3]) + '</td><td><b>' + f1(r[4]) + '</b></td><td>' + f1(r[5]) + '</td><td>' + f1(r[6]) + '</td><td>' + f1(r[7]) + '</td></tr>' +
+          (BKS.pl === r[0] ? '<tr class="bkx"><td colspan="6">' + BKSTAT.map(function (s) { var ls = bkLines(s[0], r[s[2]], r[3]); var chip = function (x) { return '<span class="bkl-o">over ' + String(x.line).replace('.', ',') + '<em class="pp ' + cls(x.p) + '">' + pct(x.p) + '</em></span>'; };
+            return '<div class="bkl"><span class="bkl-n"><b>' + s[1] + '</b><small>stima ' + f1(r[s[2]]) + '</small></span>' + (ls.hi && ls.hi.line >= 0.5 && ls.hi.line !== ls.mid.line ? chip(ls.hi) : '<span></span>') + chip(ls.mid) + '</div>'; }).join('') + '</td></tr>' : '');
+      }).join('') + '</tbody></table><p class="foot">Tocca un giocatore per le linee. Minuti attesi con i minuti degli assenti ridistribuiti agli altri.</p></section>';
+    } else {
+      ['h', 'a'].forEach(function (s) { var L2 = g.inj[s] || []; h += '<section class="card"><h3>' + esc(bkT(s === 'h' ? g.h : g.a)) + '</h3>' + (L2.length ? '<ul class="whyl">' + L2.map(function (x) { return '<li><b>' + esc(x[0]) + '</b> · ' + esc(x[1] === 'Out' ? 'fuori' : 'in dubbio') + (x[2] ? ' (' + esc(x[2]) + ')' : '') + '</li>'; }).join('') + '</ul>' : '<p class="foot">Nessun assente segnalato.</p>') + '</section>'; });
+    }
+    return h + '</div>';
+  }
   function homeHtml() {
+    if (S.hv === 'bk') return bkHtml();
     var have = {}; (S.up || []).forEach(function (m) { have[m.lg] = 1; });
     var csAll = SNAP && S.up ? Core.COMPS.filter(function (c) { return have[c.id]; }) : Core.COMPS;
     var grp = [], seen = {}; csAll.forEach(function (c) { if (!seen[c.grp]) { seen[c.grp] = 1; grp.push(c.grp); } });
@@ -1118,10 +1230,10 @@
   function render() {
     if (+window.OVERLAB_EXPIRES && Date.now() > +window.OVERLAB_EXPIRES) { if (window.OverLabStart) window.OverLabStart(); return; }
     var r = cur(), y = window.scrollY;
-    app.innerHTML = r === 'info' ? infoHtml() : r.indexOf('m/') === 0 ? matchHtml() : homeHtml();
-    document.body.dataset.view = r.indexOf('m/') === 0 ? 'match' : r === 'info' ? 'info' : 'home';
+    app.innerHTML = r === 'info' ? infoHtml() : r.indexOf('m/') === 0 ? matchHtml() : r.indexOf('b/') === 0 ? bkGameHtml(r.slice(2)) : homeHtml();
+    document.body.dataset.view = r.indexOf('m/') === 0 || r.indexOf('b/') === 0 ? 'match' : r === 'info' ? 'info' : 'home';
     if (S.up || S.err || r !== '') hideSplash();
-    [].forEach.call(document.querySelectorAll('.bnav button'), function (b) { var on = r === 'info' ? b.dataset.bn === 'info' : b.dataset.hv === S.hv; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    [].forEach.call(document.querySelectorAll('.bnav button'), function (b) { var on = r === 'info' ? b.dataset.bn === 'info' : r.indexOf('b/') === 0 ? b.dataset.hv === 'bk' : b.dataset.hv === S.hv; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     var mx = document.querySelector('.mnx'), mo = mx && mx.querySelector('.on'); if (mo) mx.scrollLeft = Math.max(0, mo.offsetLeft - (mx.clientWidth - mo.offsetWidth) / 2);
     var nz = document.querySelector('.nazs'); if (nz) { nz.scrollLeft = S.nazX || 0; var on = nz.querySelector('.on'); if (on && (on.offsetLeft < nz.scrollLeft || on.offsetLeft + on.offsetWidth > nz.scrollLeft + nz.clientWidth)) nz.scrollLeft = on.offsetLeft - 16; }
     if (render.keep) { window.scrollTo(0, y); render.keep = false; }
@@ -1132,6 +1244,7 @@
     var r = cur(), p = r.split('/');
     window.scrollTo(0, 0);
     if (p[0] === 'm' && p[1] && p[2]) { openMatch(p[1], p[2]); return; }
+    if (p[0] === 'b' && p[1]) { BKS.tab = 'top'; BKS.pl = null; render(); return; }
     S.token++;
     if (r !== 'info' && !S.up && !S.loading) { loadHome(false); return; }
     render();
@@ -1139,10 +1252,18 @@
   }
 
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-naz],[data-nav],[data-hv],[data-smode],[data-swhen],[data-sgoal],[data-sq],[data-sp],[data-scombo],[data-ssel],[data-stake],[data-scat],[data-sn],[data-smin],[data-comp],[data-act],[data-tab],[data-exp],[data-pfil],[data-pteam],[data-pst],[data-cyc],[data-ptap],[data-stheme],[data-sstyle],[data-sgrp],[data-pick],[data-sthr],[data-lsel],[data-ltop],[data-gcm]'); if (!t) return;
+    var t = e.target.closest('[data-naz],[data-nav],[data-hv],[data-smode],[data-swhen],[data-sgoal],[data-sq],[data-sp],[data-scombo],[data-ssel],[data-stake],[data-scat],[data-sn],[data-smin],[data-comp],[data-act],[data-tab],[data-exp],[data-pfil],[data-pteam],[data-pst],[data-cyc],[data-ptap],[data-stheme],[data-sstyle],[data-sgrp],[data-pick],[data-sthr],[data-lsel],[data-ltop],[data-gcm],[data-bkv],[data-bkthr],[data-bksel],[data-bktop],[data-bktab],[data-bkside],[data-bkpl]'); if (!t) return;
     var d = t.dataset;
     if ('nav' in d) { var mm = /^m\/[^\/]+\/(.+)$/.exec(d.nav); if (mm && finById(mm[1])) return; nav(d.nav); return; }
     if (d.hv) { S.hv = d.hv; if (cur() !== '') nav(''); else { window.scrollTo(0, 0); render(); } return; }
+    if (d.bkv) { BKS.view = d.bkv; window.scrollTo(0, 0); rerender(); return; }
+    if (d.bkthr) { BKS.thr = +d.bkthr; BKS.sel = {}; rerender(); return; }
+    if (d.bksel) { if (BKS.sel[d.bksel]) delete BKS.sel[d.bksel]; else BKS.sel[d.bksel] = 1; rerender(); return; }
+    if (d.bktop != null && d.bktop !== '') { BKS.sel = {}; var usedP = {}, nB = +d.bktop; (BKS.rows || []).forEach(function (x) { var pk = x.g.id + '|' + x.r[0]; if (nB > 0 && !usedP[pk]) { BKS.sel[x.k] = 1; usedP[pk] = 1; nB--; } }); rerender(); return; }
+    if (d.bktab) { BKS.tab = d.bktab; rerender(); return; }
+    if (d.bkside) { BKS.side = d.bkside; BKS.pl = null; rerender(); return; }
+    if (d.bkpl) { BKS.pl = BKS.pl === d.bkpl ? null : d.bkpl; rerender(); return; }
+    if (d.act === 'bkre') { bkLoad(true); rerender(); return; }
     if (d.scat) { S.slip.cats[d.scat] = S.slip.cats[d.scat] ? 0 : 1; S.slip.ban = {}; S.slip.theme = null; S.slip.minP = null; rerender(); return; }
     if (d.stheme) { var th = THEMES.filter(function (x) { return x[0] === d.stheme; })[0]; if (!th) return; if (S.slip.theme === th[0]) { S.slip.theme = null; S.slip.minP = null; S.slip.cats = { sot: 1, sotT: 1, sh: 1, shT: 1, co: 1, coT: 1, res: 1, tg: 1 }; } else { S.slip.theme = th[0]; S.slip.cats = Object.assign({}, th[2]); S.slip.minP = th[3] || null; } S.slip.ban = {}; rerender(); return; }
     if (d.pick) {

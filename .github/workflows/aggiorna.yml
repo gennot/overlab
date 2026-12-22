@@ -48,6 +48,7 @@ jobs:
           OVERLAB_KEYSEED: ${{ secrets.APISPORTS_KEY }}   # da qui si ricava la chiave (stabile) dei dati cifrati
         run: |
           node pipeline/export.js
+          node pipeline/export_bk.js || echo "basket: esportazione non riuscita"
           python3 pipeline/build_site.py
           node pipeline/lock.js
       - name: Salva lo storico scaricato

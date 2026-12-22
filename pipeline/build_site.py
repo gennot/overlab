@@ -18,7 +18,7 @@ head = "<script>if(location.protocol==='http:'&&!/^(localhost|127\\.|\\[)/.test(
 head += '<link rel="stylesheet" href="fonts/fonts.css">\n'
 head += '<link rel="manifest" href="manifest.webmanifest">\n<link rel="icon" href="icon-192.png">\n<link rel="apple-touch-icon" href="icon-192.png">\n'
 css = src[src.index('<style>'):src.index('</style>') + 8]
-css = css.replace('.bnav-in{max-width:680px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}', '.bnav-in{max-width:680px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}')
+css = css.replace('.bnav-in{max-width:680px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}', '.bnav-in{max-width:680px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr)}')
 body = src[src.index('<body>') + 6:src.index('<script>')]
 # accesso riservato (pipeline/accesso.json e pipeline/lock.js): con "chiuso" i dati sono cifrati e il sito si apre solo
 # sui dispositivi autorizzati (attivati da #attiva) o, se c'è il segreto OVERLAB_VIP, con il codice VIP
@@ -246,7 +246,7 @@ boot3 = '''function olFail() { document.getElementById('app').innerHTML = '<div 
 ''' if LOCK else '''window.OverLabReload().then(window.OverLabStart, olFail);
 ''') + '''if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
 '''
-html = ('<!doctype html>\n<html lang="it" data-theme="dark">\n<head>\n' + head + css + '\n</head>\n<body>\n' + body + '<script>\n' + boot1 + js('model.js') + '\n' + js('core.js') + '\n' + boot2 + js('ui.js') + '\n' + boot3 + '</script>\n</body>\n</html>\n')
+html = ('<!doctype html>\n<html lang="it" data-theme="dark">\n<head>\n' + head + css + '\n</head>\n<body>\n' + body + '<script>\n' + boot1 + js('model.js') + '\n' + js('core.js') + '\n' + js('bk.js') + '\n' + boot2 + js('ui.js') + '\n' + boot3 + '</script>\n</body>\n</html>\n')
 html = html.replace('<title>OverLab</title>', '<title>OverLab</title>')
 open(os.path.join(OUT, 'index.html'), 'w', encoding='utf-8').write(html)
 
