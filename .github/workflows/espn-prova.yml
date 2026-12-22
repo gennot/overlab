@@ -16,12 +16,7 @@ jobs:
           S=https://site.api.espn.com/apis/site/v2/sports/basketball
           g() { curl -sS -m 30 -A "Mozilla/5.0" -o "$1" -w "$1 %{http_code} %{size_download}\n" "$2" >> codes.txt; }
           for L in euroleague lba acb lnb; do for D in 20261216 20261218 20261220 20261221; do g "x_${L}_$D.json" "$S/$L/scoreboard?dates=$D"; done; done
-          for L in euroleague lba acb; do EV=$(python3 -c "
-import json,glob
-for f in sorted(glob.glob('x_${L}_*.json')):
-  d=json.load(open(f));e=[x for x in d.get('events',[]) if x['status']['type'].get('completed')]
-  if e: print(e[0]['id']); break
-"); g "sum_$L.json" "$S/$L/summary?event=$EV"; done
+          for L in euroleague lba acb; do EV=$(python3 -c "import json,glob; fs=sorted(glob.glob('x_${L}_*.json')); ids=[e['id'] for f in fs for e in json.load(open(f)).get('events',[]) if e['status']['type'].get('completed')]; print(ids[0] if ids else '')"); g "sum_$L.json" "$S/$L/summary?event=$EV"; done
           g nba_range.json "$S/nba/scoreboard?dates=20251021-20251031&limit=500"
           g nba_inj_one.json "https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/teams/2/injuries"
           ls -la
